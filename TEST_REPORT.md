@@ -8,7 +8,7 @@ Trạng thái tính đến tag `v3.8.14`. Phân loại theo yêu cầu: **đã k
 
 | Hạng mục | Phương pháp | Kết quả |
 |---|---|---|
-| Audit upstream | Clone `f7965ef`, đọc README/LICENSE/pbxproj/xcconfig, 4 agent phân tích signing / loader / UI / CI, đối chiếu trực tiếp file nguồn | Pass |
+| Audit upstream | Clone `f7965ef`, đọc README/LICENSE/pbxproj/xcconfig, phân tích signing / loader / UI / CI, đối chiếu trực tiếp file nguồn | Pass |
 | Toàn vẹn core sau mọi thay đổi | `sha256sum -c CORE_BASELINE.sha256` (120 file PROTECTED) | **Pass — 120/120 khớp baseline** |
 | Cấu trúc JSON / YAML | `json.load` (4 file) + `yaml.safe_load(build.yml)` | Pass |
 | Secret scan | Quét nội dung staged commit | Pass — không có key/private key |
@@ -17,6 +17,7 @@ Trạng thái tính đến tag `v3.8.14`. Phân loại theo yêu cầu: **đã k
 | **Artifact** | `LiveContainer-Custom-v3.8.14.ipa` (5.27 MB), kèm archive tar, build log, report | Đã tải về và kiểm tra cấu trúc |
 | **Trạng thái ký host app** | `codesign -dv` trong artifact | **no signature / TeamIdentifier=not set** — đúng yêu cầu build không ký |
 | Kiểm tra chữ ký artifact | Bước `Verify artifact signature` trong workflow | Pass (chế độ ad-hoc ghi rõ "final signature applied by sideloading tool") |
+| **Màn hình App Details (mới)** | Tạo `LCAppDetailView.swift`, kết nối từ `LCAppListView.modernOpenDetails` | Code review pass — dùng API model hiện có, không đụng core |
 
 ### Lỗi build đã gặp và đã sửa
 
@@ -40,6 +41,7 @@ Sau 4 fix: build job xanh, IPA artifact được upload.
 | Luồng ZSign / OCSP với certificate thật | Chưa chạy; core giữ nguyên 120/120 file |
 | Container cũ / migration `LCDataUUID` → `LCContainers` | Chưa chạy |
 | UI 4 tab, grid/list, favorites, Dark/Light, iPhone nhỏ | Chưa render trên simulator/thiết bị |
+| Màn hình App Details (icon, phiên bản, Bundle ID, dung lượng, container, JIT, signing, lịch sử) | Đã triển khai UI, chưa render trên thiết bị |
 | Backup Center restore trên dữ liệu thật | Chưa chạy |
 
 **Lưu ý quan trọng:** build thành công **không** có nghĩa là cài được và chạy được trên mọi iPhone. IPA đang **không có chữ ký hợp lệ** — tự ký bằng AltStore/SideStore hoặc certificate của bạn trước khi cài.
@@ -74,6 +76,7 @@ Sau 4 fix: build job xanh, IPA artifact được upload.
 2. Tool hub mở Tweaks/Sources/JIT Diagnostics dạng sheet; deep link `.sources`/`.tweaks` map qua tab Tools — cần test trên thiết bị.
 3. Xcode 26.3 được dùng thay vì 27.2 của upstream; build pass nhưng hành vi runtime trên iOS 26/27 chưa kiểm chứng.
 4. IPA không ký — phải tự ký trước khi cài.
+5. `LCAppDetailView` tính kích thước bundle trên background thread — chưa render trên thiết bị thật.
 
 ---
 
@@ -81,5 +84,5 @@ Sau 4 fix: build job xanh, IPA artifact được upload.
 
 1. Tự ký IPA bằng certificate/provisioning của bạn, cài qua AltStore/SideStore.
 2. Kiểm tra import IPA → ký → chạy app → dữ liệu container cũ.
-3. Kiểm tra UI trên iPhone nhỏ ở Light/Dark.
+3. Kiểm tra UI trên iPhone nhỏ ở Light/Dark (bao gồm màn hình App Details mới).
 4. Nếu bật chế độ ký host app, dùng Secrets + keychain tạm (workflow đã dọn) và `codesign --verify` trước upload.

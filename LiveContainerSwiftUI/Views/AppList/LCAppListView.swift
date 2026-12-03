@@ -1612,7 +1612,7 @@ extension LCAppListView {
     }
 
     func modernOpenDetails(_ app: LCAppModel) {
-        navigateTo = AnyView(LCAppSettingsView(model: app))
+        navigateTo = AnyView(LCAppDetailView(model: app))
         isNavigationActive = true
     }
 }
