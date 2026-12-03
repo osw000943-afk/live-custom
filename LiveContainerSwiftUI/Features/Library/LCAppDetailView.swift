@@ -98,7 +98,7 @@ struct LCAppDetailView: View {
                 if !model.uiContainers.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         ModernSectionHeader(title: "Data containers", systemImage: "folder")
-                        ForEach(model.uiContainers) { container in
+                        ForEach(model.uiContainers, id: \.folderName) { container in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Image(systemName: container.isShared ? "person.2.fill" : "folder.fill")
