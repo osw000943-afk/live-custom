@@ -1,0 +1,278 @@
+name: Build LiveContainer Custom IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      sign_host_app:
+        description: 'Sign the host app using repository secrets (off = ad-hoc build)'
+        type: boolean
+        default: false
+        required: false
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCHEME: LiveContainer
+  PROJECT: LiveContainer.xcodeproj
+  ARCHIVE_PATH: build/LiveContainer.xcarchive
+  DERIVED_DATA: build/DerivedData
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      ipa_name: ${{ steps.version.outputs.ipa_name }}
+      version: ${{ steps.version.outputs.version }}
+      signing_mode: ${{ steps.version.outputs.signing_mode }}
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          # objectVersion 73 / Swift 6 targets require Xcode 16 or newer.
+          xcode-version: '16.4'
+
+      - name: Prepare OpenSSL xcframework
+        run: sh .github/prepare_dependencies.sh
+
+      - name: Resolve version and artifact name
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" LiveContainer/Info.plist)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            VERSION="$TAG_VERSION"
+          fi
+          if [[ "${{ inputs.sign_host_app }}" == "true" ]]; then
+            MODE="signed-host-app"
+          else
+            MODE="ad-hoc-unsigned"
+          fi
+          IPA="LiveContainer-Custom-v${VERSION}.ipa"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA" >> "$GITHUB_OUTPUT"
+          echo "signing_mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$IPA" >> "$GITHUB_ENV"
+          echo "SIGNING_MODE=$MODE" >> "$GITHUB_ENV"
+
+      - name: Import signing assets into a temporary keychain
+        if: inputs.sign_host_app
+        env:
+          CERT_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          PROFILE_B64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+          TEAM_ID: ${{ secrets.DEVELOPMENT_TEAM }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${CERT_P12:?SIGNING_CERTIFICATE_P12 is required}"
+          : "${CERT_PASSWORD:?SIGNING_CERTIFICATE_PASSWORD is required}"
+          : "${PROFILE_B64:?PROVISIONING_PROFILE_BASE64 is required}"
+          : "${SIGNING_IDENTITY:?SIGNING_IDENTITY is required}"
+          : "${TEAM_ID:?DEVELOPMENT_TEAM is required}"
+          : "${KEYCHAIN_PASSWORD:?KEYCHAIN_PASSWORD is required}"
+
+          KC="$RUNNER_TEMP/lc-signing.keychain-db"
+          printf '%s' "$CERT_P12" > "$RUNNER_TEMP/cert.p12.b64"
+          printf '%s' "$PROFILE_B64" > "$RUNNER_TEMP/profile.b64"
+          base64 -D -i "$RUNNER_TEMP/cert.p12.b64" -o "$RUNNER_TEMP/cert.p12"
+          base64 -D -i "$RUNNER_TEMP/profile.b64" -o "$RUNNER_TEMP/profile.mobileprovision"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security set-keychain-settings -lut 1800 "$KC"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KC"
+          EXISTING=$(security list-keychains -d user | tr -d '\"')
+          security list-keychains -d user -s "$KC" $EXISTING
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/profile.plist")
+          echo "KEYCHAIN_PATH=$KC" >> "$GITHUB_ENV"
+          echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          echo "TEAM_ID=$TEAM_ID" >> "$GITHUB_ENV"
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+
+      - name: Archive host app (ad-hoc)
+        if: inputs.sign_host_app != true
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project "$PROJECT" -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos -arch arm64 \
+            -derivedDataPath "$DERIVED_DATA" \
+            -archivePath "$ARCHIVE_PATH" \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGNING_REQUIRED=NO \
+            2>&1 | tee build-xcodebuild.log
+
+      - name: Archive host app (signed with secrets)
+        if: inputs.sign_host_app
+        env:
+          SIGNING_IDENTITY: ${{ env.SIGNING_IDENTITY }}
+          TEAM_ID: ${{ env.TEAM_ID }}
+          PROFILE_UUID: ${{ env.PROFILE_UUID }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project "$PROJECT" -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos -arch arm64 \
+            -derivedDataPath "$DERIVED_DATA" \
+            -archivePath "$ARCHIVE_PATH" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGNING_REQUIRED=YES \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN_PATH" \
+            2>&1 | tee build-xcodebuild.log
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="$ARCHIVE_PATH/Products/Applications/LiveContainer.app"
+          test -d "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/LiveContainer.app
+
+          if [[ "$SIGNING_MODE" == "ad-hoc-unsigned" ]]; then
+            # Matches upstream distribution flow: host is re-signed by the
+            # sideloading tool (AltStore/SideStore) at install time.
+            brew install ldid >/dev/null
+            ldid -S"" Payload/LiveContainer.app/LiveContainer
+          fi
+
+          zip -q -r "$IPA_NAME" Payload -x "._*" -x ".DS_Store" -x "__MACOSX"
+          unzip -t "$IPA_NAME" > build-ipa-check.log
+          tar -cf build-archive.tar -C build LiveContainer.xcarchive
+
+          printf 'version=%s\nipa=%s\nsigning_mode=%s\ncommit=%s\n' \
+            "$APP_VERSION" "$IPA_NAME" "$SIGNING_MODE" "$GITHUB_SHA" > build-info.txt
+
+      - name: Verify artifact signature
+        run: |
+          set -euo pipefail
+          APP="$ARCHIVE_PATH/Products/Applications/LiveContainer.app"
+          if [[ "$SIGNING_MODE" == "signed-host-app" ]]; then
+            codesign --verify --deep --strict "$APP"
+            codesign -dv "$APP" 2>&1 | sed -E 's/(TeamIdentifier=).*/\1[redacted]/' > build-signature.log
+          else
+            codesign -dv Payload/LiveContainer.app/LiveContainer > build-signature.log 2>&1 || true
+            echo "Ad-hoc build: final signature is applied by the sideloading tool." >> build-signature.log
+          fi
+
+      - name: Generate build report
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "# Build report"
+            echo
+            echo "- Version: ${APP_VERSION:-unknown}"
+            echo "- Artifact: ${IPA_NAME:-unknown}"
+            echo "- Signing mode: ${SIGNING_MODE:-unknown}"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Workflow: $GITHUB_WORKFLOW / $GITHUB_RUN_ID"
+            echo "- Host app signing is distinct from IPA signing performed inside LiveContainer."
+            echo "- A successful build does not guarantee installation or launch on every iPhone."
+          } > build-report.md
+          if [[ -f build-xcodebuild.log ]]; then
+            echo "- Build log: build-xcodebuild.log" >> build-report.md
+          fi
+          if [[ -f build-ipa-check.log ]]; then
+            echo "- IPA integrity check: passed" >> build-report.md
+          fi
+
+      - name: Upload artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: |
+            ${{ env.IPA_NAME }}
+            build-info.txt
+            build-report.md
+            build-xcodebuild.log
+            build-ipa-check.log
+            build-signature.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload archive
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveContainer-Custom-archive-${{ env.APP_VERSION }}
+          path: build-archive.tar
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Clean up signing keychain
+        if: always() && inputs.sign_host_app
+        env:
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          if [[ -n "${KEYCHAIN_PATH:-}" ]]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/cert.p12.b64" \
+                "$RUNNER_TEMP/profile.b64" "$RUNNER_TEMP/profile.mobileprovision" \
+                "$RUNNER_TEMP/profile.plist"
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.ipa_name }}
+          path: release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: LiveContainer Custom v${{ needs.build.outputs.version }}
+          body_path: release-assets/build-report.md
+          files: |
+            release-assets/${{ needs.build.outputs.ipa_name }}
+            release-assets/build-info.txt
+            CHANGELOG.md
+          fail_on_unmatched_files: false
