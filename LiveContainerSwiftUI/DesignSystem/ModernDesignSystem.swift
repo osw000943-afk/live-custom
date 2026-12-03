@@ -236,28 +236,3 @@ struct ModernLoadingRow: View {
     }
 }
 
-struct ModernToolbarMenu<Label: View>: View {
-    let label: Label
-    let actions: [ModernToolbarAction]
-
-    var body: some View {
-        Menu {
-            ForEach(actions) { action in
-                Button {
-                    action.handler()
-                } label: {
-                    Label(action.title, systemImage: action.systemImage)
-                }
-            }
-        } label: {
-            label
-        }
-    }
-}
-
-struct ModernToolbarAction: Identifiable {
-    let id = UUID()
-    let title: String
-    let systemImage: String
-    let handler: () -> Void
-}

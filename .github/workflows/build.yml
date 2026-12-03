@@ -45,8 +45,8 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          # objectVersion 73 / Swift 6 targets require Xcode 16 or newer.
-          xcode-version: '16.4'
+          # Upstream uses iOS 26 APIs (.glassEffect), which need the iOS 26 SDK.
+          xcode-version: '26.3'
 
       - name: Prepare OpenSSL xcframework
         run: sh .github/prepare_dependencies.sh
