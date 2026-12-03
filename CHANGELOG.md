@@ -27,6 +27,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork does
 - `LiveContainerSwiftUI/Views/LCTabView.swift`: `body` now delegates to `modernBody`; upstream body kept as `legacyBody` for rollback. One new `@State` tab index added and `dispatchURL` additionally syncs that index so upstream deep links still land on the correct screen.
 - `LiveContainerSwiftUI/Views/AppList/LCAppListView.swift`: `body` now delegates to `modernBody`; upstream body kept as `legacyBody`. Three UI-only state properties added.
 
+### Fixed
+- CI: removed conflicting `-arch arm64` when `-destination generic/platform=iOS` is used.
+- CI: restored the `litehook` submodule gitlink (`a7e9f599…`) so `litehook.h` resolves during the loader build.
+- Swift: removed unused `ModernToolbarMenu` whose generic parameter shadowed `SwiftUI.Label`.
+- CI: switched to Xcode 26.3, which provides the iOS 26 SDK required by upstream `.glassEffect` code.
+- Diagnostics: removed a call to `LCP12CertHelper` (declared upstream but never implemented) to avoid a runtime crash.
+
+### Verified
+- GitHub Actions build succeeded (run `47095213877`, commit `9e28bd0`) producing an **unsigned** `LiveContainer-Custom-v3.8.14.ipa` (5.27 MB, `codesign -dv`: no signature, TeamIdentifier not set) plus archive, logs and report. Device testing is still pending; see `TEST_REPORT.md`.
+
 ### Not changed
 - `ZSign/**`, `LCBootstrap.m`, `LCMachOUtils.*`, `LCSharedUtils.*`, `dyld_bypass_validation.*`, `TweakLoader/**`, `LiveProcess/**`, `LaunchAppExtension/**`, `SideStoreSupport/**`, `litehook/**`, `TestJITLess/**`.
 - `LCAppInfo.*`, `LCAppModel.swift`, `LCContainer.swift`, `LCStorageManagementModel.swift`, `LCUtils.*`, `LCUtilsExtensions.swift`, `Shared.swift`, `unarchive.*`.
