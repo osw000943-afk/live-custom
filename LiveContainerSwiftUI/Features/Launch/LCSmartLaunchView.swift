@@ -202,7 +202,7 @@ struct LCSmartLaunchView: View {
         }
     }
 
-    private func mostLaunchedName -> String {
+    private var mostLaunchedName: String {
         guard !launches.isEmpty else { return "—" }
         var counts: [String: Int] = [:]
         for record in launches { counts[record.appName, default: 0] += 1 }
