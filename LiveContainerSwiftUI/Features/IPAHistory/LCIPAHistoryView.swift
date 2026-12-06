@@ -99,7 +99,7 @@ struct LCIPAHistoryView: View {
                 }
             }
 
-            Section("Records") {
+            Section {
                 if records.isEmpty {
                     ModernEmptyState(systemImage: "clock.arrow.circlepath", title: "No IPA records", message: "Import an IPA from the App Library to create the first record.")
                 } else {
@@ -135,6 +135,8 @@ struct LCIPAHistoryView: View {
                         }
                     }
                 }
+            } header: {
+                Text("Records")
             } footer: {
                 Text("Swipe a record to add it to a two-way comparison. Comparison never changes an installed app.")
             }

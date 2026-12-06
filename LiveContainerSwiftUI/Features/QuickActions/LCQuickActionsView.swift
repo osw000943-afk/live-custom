@@ -67,8 +67,10 @@ struct LCQuickActionsView: View {
                 .onMove { source, destination in
                     var all = store.state.quickActions.items
                     let availableIndices = all.indices.filter { LCFeatureRegistry.isAvailable(all[$0].kind) }
-                    guard source < availableIndices.count, destination < availableIndices.count else { return }
-                    let from = availableIndices[source]
+                    guard let sourcePosition = source.first,
+                          sourcePosition < availableIndices.count,
+                          destination < availableIndices.count else { return }
+                    let from = availableIndices[sourcePosition]
                     let to = availableIndices[destination]
                     let moved = all.remove(at: from)
                     all.insert(moved, at: to)

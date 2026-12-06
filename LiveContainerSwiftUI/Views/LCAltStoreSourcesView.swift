@@ -561,8 +561,8 @@ struct LCSourcesView: View {
                         isManagingSources = true
                     }
                 }
-                if let onDone {
-                    ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let onDone {
                         Button("Done", action: onDone)
                     }
                 }

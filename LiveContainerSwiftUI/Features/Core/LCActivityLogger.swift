@@ -25,7 +25,7 @@ enum LCActivityLogger {
             appKey: appKey,
             appName: appName,
             status: status,
-            severity: severity ?? severity(for: status),
+            severity: severity ?? Self.resolvedSeverity(for: status),
             message: LCRedactor.clean(message),
             detail: detail.map { String(LCRedactor.clean($0).prefix(4000)) }
         )
@@ -73,7 +73,7 @@ enum LCActivityLogger {
         )
     }
 
-    private static func severity(for status: LCActivityStatus) -> LCActivitySeverity {
+    private static func resolvedSeverity(for status: LCActivityStatus) -> LCActivitySeverity {
         switch status {
         case .failure: return .error
         case .warning: return .warning

@@ -48,7 +48,7 @@ enum LCTarArchive {
             let attributes = try FileManager.default.attributesOfItem(atPath: file.url.path)
             let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
             try handle.write(contentsOf: header(name: file.name, size: size))
-            guard let source = FileHandle(forReadingFrom: file.url) else { throw LCTarError.truncated }
+            let source = try FileHandle(forReadingFrom: file.url)
             defer { try? source.close() }
             var remaining = size
             while remaining > 0 {
@@ -57,7 +57,7 @@ enum LCTarArchive {
                 try handle.write(contentsOf: chunk)
                 remaining -= Int64(chunk.count)
             }
-            let padding = Int((blockSize - Int(size % blockSize)) % blockSize)
+            let padding = Int((blockSize - Int(size % Int64(blockSize))) % blockSize)
             if padding > 0 {
                 try handle.write(contentsOf: Data(repeating: 0, count: padding))
             }
@@ -68,7 +68,7 @@ enum LCTarArchive {
     static func extract(from archive: URL, to directory: URL) throws -> [String] {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let handle = FileHandle(forReadingFrom: archive) else { throw LCTarError.truncated }
+        let handle = try FileHandle(forReadingFrom: archive)
         defer { try? handle.close() }
 
         var extracted: [String] = []

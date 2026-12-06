@@ -109,7 +109,7 @@ enum LCIPAHistoryTracker {
     }
 
     private static func apply(app: LCAppModel, to record: inout LCIPAImportRecord) {
-        let info = app.appInfo.info()
+        let info = (app.appInfo.info() as? [String: Any]) ?? [:]
         var architectures: [String] = []
         if let executable = info["CFBundleExecutable"] as? String,
            let bundlePath = app.appInfo.bundlePath() {

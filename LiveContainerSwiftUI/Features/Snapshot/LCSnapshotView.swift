@@ -136,12 +136,14 @@ struct LCSnapshotView: View {
                 }
             }
 
-            Section("Transfer") {
+            Section {
                 Button {
                     showImporter = true
                 } label: {
                     Label("Import snapshot archive", systemImage: "square.and.arrow.down")
                 }
+            } header: {
+                Text("Transfer")
             } footer: {
                 Text("Restoring from an imported archive still requires a separate confirmation and verifies every file before overwriting.")
             }

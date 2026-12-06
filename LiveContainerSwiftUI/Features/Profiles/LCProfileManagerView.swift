@@ -54,74 +54,11 @@ struct LCProfileManagerView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("App") {
-                Picker("Installed app", selection: $selectedAppKey) {
-                    Text("Select an app").tag(nil as String?)
-                    ForEach(allApps, id: \.self) { app in
-                        Text(app.displayName).tag(LCLaunchCoordinator.appKey(for: app) as String?)
-                    }
-                }
-                if let app = selectedApp {
-                    ModernInfoRow(title: "Bundle ID", value: app.bundleIdentifier, systemImage: "tag")
-                }
-            }
-
+            appSection
             if selectedAppKey != nil {
-                Section("Profiles") {
-                    if profiles.isEmpty {
-                        ModernEmptyState(systemImage: "person.crop.square", title: "No profiles", message: "Create one to keep notes and display preferences for this app.")
-                    } else {
-                        ForEach(profiles) { profile in
-                            NavigationLink {
-                                ProfileDetailView(
-                                    profile: profile,
-                                    onRename: { renameText = profile.name; renamingProfile = profile },
-                                    onEditNote: { noteText = profile.note; editingNoteProfile = profile },
-                                    onDelete: { profilesToDelete = [profile] }
-                                )
-                            } label: {
-                                HStack {
-                                    Image(systemName: profile.isFavorite ? "star.fill" : "person.crop.square")
-                                        .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(profile.name)
-                                            .font(.footnote.weight(.medium))
-                                        Text(profile.note.isEmpty ? "No note" : profile.note)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                            }
-                        }
-                        .onDelete { offsets in
-                            profilesToDelete = offsets.map { profiles[$0] }
-                        }
-                    }
-                    Button {
-                        newProfileName = "Profile \(profiles.count + 1)"
-                        showCreate = true
-                    } label: {
-                        Label("Create profile", systemImage: "plus")
-                    }
-                }
+                profilesSection
             }
-
-            Section("Transfer") {
-                Button {
-                    exportProfiles()
-                } label: {
-                    Label("Export all profiles", systemImage: "square.and.arrow.up")
-                }
-                .disabled(store.state.profiles.isEmpty)
-                Button {
-                    showImporter = true
-                } label: {
-                    Label("Restore profiles from file", systemImage: "arrow.clockwise.document")
-                }
-            } footer: {
-                Text("Restore requires a JSON export from this screen and explicit confirmation. Existing profiles are replaced only after that confirmation.")
-            }
+            transferSection
 
             if let message {
                 Section {
@@ -200,6 +137,70 @@ struct LCProfileManagerView: View {
         }
         .onAppear {
             LCActivityLogger.log(.profile, status: .info, message: "App Profiles opened")
+        }
+    }
+
+    private var appSection: some View {
+        Section {
+            Picker("Installed app", selection: $selectedAppKey) {
+                Text("Select an app").tag(nil as String?)
+                ForEach(allApps, id: \.self) { app in
+                    Text(app.displayName).tag(LCLaunchCoordinator.appKey(for: app) as String?)
+                }
+            }
+            if let app = selectedApp {
+                ModernInfoRow(title: "Bundle ID", value: app.bundleIdentifier, systemImage: "tag")
+            }
+        } header: {
+            Text("App")
+        }
+    }
+
+    private var profilesSection: some View {
+        Section {
+            if profiles.isEmpty {
+                ModernEmptyState(systemImage: "person.crop.square", title: "No profiles", message: "Create one to keep notes and display preferences for this app.")
+            } else {
+                ForEach(profiles) { profile in
+                    ProfileRow(
+                        profile: profile,
+                        onRename: { renameText = profile.name; renamingProfile = profile },
+                        onEditNote: { noteText = profile.note; editingNoteProfile = profile },
+                        onDelete: { profilesToDelete = [profile] }
+                    )
+                }
+                .onDelete { offsets in
+                    profilesToDelete = offsets.map { profiles[$0] }
+                }
+            }
+            Button {
+                newProfileName = "Profile \(profiles.count + 1)"
+                showCreate = true
+            } label: {
+                Label("Create profile", systemImage: "plus")
+            }
+        } header: {
+            Text("Profiles")
+        }
+    }
+
+    private var transferSection: some View {
+        Section {
+            Button {
+                exportProfiles()
+            } label: {
+                Label("Export all profiles", systemImage: "square.and.arrow.up")
+            }
+            .disabled(store.state.profiles.isEmpty)
+            Button {
+                showImporter = true
+            } label: {
+                Label("Restore profiles from file", systemImage: "arrow.clockwise.document")
+            }
+        } header: {
+            Text("Transfer")
+        } footer: {
+            Text("Restore requires a JSON export from this screen and explicit confirmation. Existing profiles are replaced only after that confirmation.")
         }
     }
 
@@ -301,6 +302,37 @@ enum LCProfileError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .empty: return "The profile file contains no records."
+        }
+    }
+}
+
+struct ProfileRow: View {
+    let profile: LCAppProfile
+    let onRename: () -> Void
+    let onEditNote: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        NavigationLink {
+            ProfileDetailView(
+                profile: profile,
+                onRename: onRename,
+                onEditNote: onEditNote,
+                onDelete: onDelete
+            )
+        } label: {
+            HStack {
+                Image(systemName: profile.isFavorite ? "star.fill" : "person.crop.square")
+                    .foregroundStyle(profile.isFavorite ? .yellow : .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name)
+                        .font(.footnote.weight(.medium))
+                    Text(profile.note.isEmpty ? "No note" : profile.note)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
         }
     }
 }

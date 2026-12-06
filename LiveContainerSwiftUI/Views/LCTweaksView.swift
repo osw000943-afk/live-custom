@@ -398,8 +398,8 @@ struct LCTweaksView: View {
         NavigationView {
             LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
                 .toolbar {
-                    if let onDone {
-                        ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if let onDone {
                             Button("Done", action: onDone)
                         }
                     }

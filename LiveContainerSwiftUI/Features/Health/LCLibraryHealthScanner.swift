@@ -23,7 +23,7 @@ struct LCAppScanSnapshot {
 enum LCLibraryHealthScanner {
     static func snapshot(_ apps: [LCAppModel]) -> [LCAppScanSnapshot] {
         apps.map { app in
-            let info = app.appInfo.info()
+            let info = (app.appInfo.info() as? [String: Any]) ?? [:]
             let icons = (info["CFBundleIconFiles"] as? [String]) ?? []
             return LCAppScanSnapshot(
                 key: LCLaunchCoordinator.appKey(for: app),

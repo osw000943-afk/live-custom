@@ -10,10 +10,12 @@
 
 import Foundation
 
-struct LCSnapshotFile: Codable {
+struct LCSnapshotFile: Codable, Identifiable {
     var path: String
     var size: Int64
     var sha256: String
+
+    var id: String { path }
 }
 
 struct LCSnapshotManifest: Codable {
@@ -172,7 +174,7 @@ enum LCSnapshotManager {
         let after = Dictionary(uniqueKeysWithValues: b.files.map { ($0.path, $0.sha256) })
         let added = Set(after.keys).subtracting(before.keys)
         let removed = Set(before.keys).subtracting(after.keys)
-        let modified = before.keys.intersection(after.keys).filter { before[$0] != after[$0] }
+        let modified = Set(before.keys).intersection(Set(after.keys)).filter { before[$0] != after[$0] }
         if !added.isEmpty { changes.append("\(added.count) file(s) added") }
         if !removed.isEmpty { changes.append("\(removed.count) file(s) removed") }
         if !modified.isEmpty { changes.append("\(modified.count) file(s) changed content") }
