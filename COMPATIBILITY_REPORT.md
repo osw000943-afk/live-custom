@@ -37,6 +37,6 @@
 | Hạng mục | Trạng thái |
 |---|---|
 | Code review service + UI | Passed (static review) |
-| Build Xcode/CI trên source tree hiện tại | **Not tested locally** (Linux, không có Xcode) — cần push để chạy workflow |
+| Build Xcode/CI trên source tree hiện tại | **Passed** — run `47609218171`, commit `0721e85`, `macos-15` + Xcode 26.3 |
 | Phân tích IPA thật trên thiết bị | Not tested |
 | Độ chính xác indicator với guest app thật | Not tested |

@@ -89,6 +89,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This fork does
 
 ### Verified
 - GitHub Actions build succeeded (run `47095213877`, commit `9e28bd0`) producing an **unsigned** `LiveContainer-Custom-v3.8.14.ipa` (5.27 MB, `codesign -dv`: no signature, TeamIdentifier not set) plus archive, logs and report. Device testing is still pending; see `TEST_REPORT.md`.
+- **Final 10-feature build:** run `47609218171`, commit `0721e85` — `static-checks` and `build` both green on `macos-15` / Xcode 26.3. Artifact `LiveContainer-Custom-v3.8.14.ipa` (5.868.764 byte), ad-hoc unsigned. Two earlier compile failures were fixed and documented in `TEST_REPORT.md`. Device testing remains pending.
 
 ### Not changed
 - `ZSign/**`, `LCBootstrap.m`, `LCMachOUtils.*`, `LCSharedUtils.*`, `dyld_bypass_validation.*`, `TweakLoader/**`, `LiveProcess/**`, `LaunchAppExtension/**`, `SideStoreSupport/**`, `litehook/**`, `TestJITLess/**`.

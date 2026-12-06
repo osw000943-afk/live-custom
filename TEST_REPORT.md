@@ -19,10 +19,21 @@ Phân loại: **Passed** / **Failed** / **Not tested** / **Blocked**. Không t�
 
 | Hạng mục | Trạng thái |
 |---|---|
-| CI build end-to-end (commit `9e28bd0`, Xcode 26.3, `macos-15`) | **Passed** — archive + IPA chưa ký, run `47095213877` |
-| CI build trên source tree sau 10 feature | **Not tested locally** — môi trường Linux không có Xcode/swiftc. Cần push commit để workflow `static-checks → build` chạy. |
+| CI build end-to-end (commit `9e28bd0`, Xcode 26.3, `macos-15`) | **Passed** — archive + IPA chưa ký, run `47095213877` (baseline trước 10 feature) |
+| **CI build trên source tree sau 10 feature** | **Passed** — run `47609218171`, commit `0721e85`, `static-checks` 3s + `build` 1m47s, `xcodebuild archive` exit 0 |
+| **Đóng gói IPA** | **Passed** — `LiveContainer-Custom-v3.8.14.ipa`, 5.868.764 byte; `unzip -t` OK |
+| **Artifact** | **Passed** — IPA + archive tar + build log + signature log được upload |
+| **Trạng thái ký host app** | **Ad-hoc / chưa ký có chữ ký Distribution** — đúng chế độ `ad-hoc-unsigned`; chữ ký cuối do công cụ sideload áp đặt |
 | Ký host app bằng Secrets | **Blocked** — không có secrets trong repo; workflow có nhánh riêng |
 | Cài IPA lên thiết bị | **Not tested** |
+
+### Lỗi build CI đã gặp và sửa trong lần nâng cấp này
+
+| Run | Lỗi | Fix | Commit |
+|---|---|---|---|
+| `47608341334` | `expected '(' in argument list of function declaration` tại `LCSmartLaunchView.swift:205` | `private func mostLaunchedName -> String` → `private var mostLaunchedName: String` | `32e7121` |
+| `47608511764` | 24 lỗi Swift: shadowing `severity(for:)`, `FileHandle(forReadingFrom:)` non-optional/throwing, `NSMutableDictionary?`, `Section(...) footer:`, `IndexSet`, `Dictionary.Keys.intersection`, `LCSnapshotFile` không Identifiable, `sharedModel` private, `buildIf` iOS 16 trong toolbar | Sửa từng file; split body `LCProfileManagerView` để tránh type-check timeout | `0721e85` |
+| `47609218171` | — | **Passed** | `0721e85` |
 
 ## 3. Checklist yêu cầu
 
