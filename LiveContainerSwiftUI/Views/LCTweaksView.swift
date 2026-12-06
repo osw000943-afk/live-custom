@@ -392,9 +392,18 @@ struct LCTweakFolderView : View {
 }
 
 struct LCTweaksView: View {
+    var onDone: (() -> Void)?
+
     var body: some View {
         NavigationView {
             LCTweakFolderView(baseUrl: LCPath.tweakPath, isRoot: true)
+                .toolbar {
+                    if let onDone {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done", action: onDone)
+                        }
+                    }
+                }
         }
         .navigationViewStyle(StackNavigationViewStyle())
 

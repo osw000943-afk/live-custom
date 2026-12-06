@@ -9,21 +9,17 @@
 import SwiftUI
 
 struct LCAppearanceSettingsView: View {
-    @State private var appearance: ModernAppearance = ModernTheme.appearance
-    @State private var accent: ModernAccent = ModernTheme.accent
+    @EnvironmentObject private var themeStore: ModernThemeStore
 
     var body: some View {
         List {
             Section {
-                Picker("Appearance", selection: $appearance) {
+                Picker("Appearance", selection: $themeStore.appearance) {
                     ForEach(ModernAppearance.allCases) { option in
                         Label(option.displayName, systemImage: option.systemImage).tag(option)
                     }
                 }
                 .pickerStyle(.inline)
-                .onChange(of: appearance) { newValue in
-                    ModernTheme.appearance = newValue
-                }
             } header: {
                 Text("Appearance")
             } footer: {
@@ -33,11 +29,10 @@ struct LCAppearanceSettingsView: View {
             Section {
                 ForEach(ModernAccent.allCases) { option in
                     Button {
-                        accent = option
-                        ModernTheme.accent = option
+                        themeStore.accent = option
                     } label: {
                         HStack {
-                            Image(systemName: accent == option ? "checkmark.circle.fill" : "circle")
+                            Image(systemName: themeStore.accent == option ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(option.color)
                             Text(option.displayName)
                             Spacer()

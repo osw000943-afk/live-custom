@@ -108,7 +108,9 @@ struct ModernAppTile: View {
                     Text(app.bundleIdentifier)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("v\(app.version)")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -117,15 +119,17 @@ struct ModernAppTile: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 4) {
-                if app.uiIsJITNeeded || app.uiIs32bit {
-                    ModernBadge(text: "JIT", systemImage: "bolt.fill", color: .orange)
-                }
-                if app.uiIsShared {
-                    ModernBadge(text: "Shared", systemImage: "square.and.arrow.up", color: .blue)
-                }
-                if app.uiIsLocked {
-                    ModernBadge(text: "Locked", systemImage: "lock.fill", color: .purple)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    if app.uiIsJITNeeded || app.uiIs32bit {
+                        ModernBadge(text: "JIT", systemImage: "bolt.fill", color: .orange)
+                    }
+                    if app.uiIsShared {
+                        ModernBadge(text: "Shared", systemImage: "square.and.arrow.up", color: .blue)
+                    }
+                    if app.uiIsLocked {
+                        ModernBadge(text: "Locked", systemImage: "lock.fill", color: .purple)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 18)

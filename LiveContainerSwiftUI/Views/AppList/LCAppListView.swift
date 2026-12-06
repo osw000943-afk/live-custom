@@ -87,8 +87,23 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @AppStorage("LCModernLibraryGrid", store: LCUtils.appGroupUserDefault) private var modernIsGrid = false
     @State private var modernShowFavoritesOnly = false
     @State private var modernFavoriteIDs: Set<String> = []
-    
-    @ObservedObject var searchContext: SearchContext = SearchContext()
+    @State private var modernShowActivityCenter = false
+    @State private var modernShowLaunchCenter = false
+    @State private var modernShowCompatibility = false
+    @State private var modernShowHealth = false
+    @State private var modernShowStorage = false
+    @State private var modernShowSnapshot = false
+    @State private var observedVisibleAppCount = -1
+    @ObservedObject private var featureStore = LCFeatureStore.shared
+
+    // Sequential batch queue state; import always goes through startInstallApp.
+    @State var batchSessionID: UUID?
+    @State var batchURLs: [UUID: URL] = [:]
+    @State var batchPendingIDs: [UUID] = []
+    @State var batchIndex = 0
+    @State var isProcessingBatch = false
+
+    @StateObject var searchContext: SearchContext = SearchContext()
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -1265,6 +1280,19 @@ extension LCAppListView {
                         lastLaunch: sortedApps.compactMap { $0.appInfo.lastLaunched }.max()
                     )
 
+                    LCQuickActionStrip(
+                        kinds: featureStore.visiblePinnedQuickActions,
+                        onImport: { choosingIPA = true },
+                        onLibrary: {},
+                        onActivityCenter: { modernShowActivityCenter = true },
+                        onRecentApps: { modernShowLaunchCenter = true },
+                        onLaunchFavorite: { modernLaunchFavorite() },
+                        onCompatibility: { modernShowCompatibility = true },
+                        onScanLibrary: { modernShowHealth = true },
+                        onStorage: { modernShowStorage = true },
+                        onSnapshot: { modernShowSnapshot = true }
+                    )
+
                     HStack(spacing: 10) {
                         Button {
                             choosingIPA = true
@@ -1290,6 +1318,15 @@ extension LCAppListView {
                             modernIsGrid.toggle()
                         } label: {
                             Label("Layout", systemImage: modernIsGrid ? "list.bullet" : "square.grid.2x2")
+                                .font(.footnote.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            modernShowLaunchCenter = true
+                        } label: {
+                            Label("Recent", systemImage: "clock.arrow.circlepath")
                                 .font(.footnote.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                         }
@@ -1375,6 +1412,9 @@ extension LCAppListView {
             .coordinateSpace(name: "scroll")
             .onAppear {
                 modernLoadFavorites()
+                if observedVisibleAppCount < 0 {
+                    observedVisibleAppCount = sharedModel.apps.count
+                }
                 if !didAppear {
                     onAppear()
                 }
@@ -1456,7 +1496,20 @@ extension LCAppListView {
             Text(errorInfo)
         }
         .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa], multiple: false, callback: { fileUrls in
-            Task { await startInstallApp(fileUrls[0]) }
+            guard let url = fileUrls.first else { return }
+            let before = Set(sharedModel.apps.map { modernKey($0) })
+            errorInfo = ""
+            LCIPAHistoryTracker.begin(fileURL: url) { recordID in
+                Task {
+                    await startInstallApp(url)
+                    let added = sharedModel.apps.first { !before.contains(modernKey($0)) }
+                    LCIPAHistoryTracker.finish(
+                        recordID,
+                        app: added,
+                        errorMessage: errorInfo.isEmpty ? nil : errorInfo
+                    )
+                }
+            }
         }, onDismiss: {
             choosingIPA = false
         })
@@ -1567,6 +1620,68 @@ extension LCAppListView {
                 Task { await installFromUrl(urlStr: installUrl.absoluteString) }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lcImportIPARequested)) { _ in
+            guard sharedModel.multiLCStatus != 2, !installprogressVisible else { return }
+            choosingIPA = true
+            LCActivityLogger.log(.importIPA, status: .info, message: "IPA file picker opened from a quick action")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lcBatchImportRequested)) { notification in
+            guard let request = notification.object as? LCBatchRequest else { return }
+            startBatch(request)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lcBatchResumeRequested)) { notification in
+            guard let id = notification.object as? UUID, id == batchSessionID else { return }
+            Task { await processBatch() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lcBatchRetryRequested)) { notification in
+            guard let id = notification.object as? UUID else { return }
+            retryBatch(sessionID: id)
+        }
+        .onChange(of: sharedModel.apps.count) { newCount in
+            if observedVisibleAppCount >= 0, newCount > observedVisibleAppCount {
+                LCActivityLogger.log(.installation, status: .success, message: "App installed; visible app count is now \(newCount)")
+            }
+            observedVisibleAppCount = newCount
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            modernLoadFavorites()
+        }
+        .sheet(isPresented: $modernShowActivityCenter) {
+            NavigationView {
+                LCActivityCenterView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $modernShowLaunchCenter) {
+            NavigationView {
+                LCSmartLaunchView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $modernShowCompatibility) {
+            NavigationView {
+                LCCompatibilityCheckerView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $modernShowHealth) {
+            NavigationView {
+                LCLibraryHealthView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $modernShowStorage) {
+            NavigationView {
+                LCStorageManagerView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $modernShowSnapshot) {
+            NavigationView {
+                LCSnapshotView()
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
         .searchable(text: $searchContext.query)
     }
 
@@ -1603,7 +1718,7 @@ extension LCAppListView {
     func modernRun(_ app: LCAppModel) {
         Task {
             do {
-                try await app.runApp()
+                try await LCLaunchCoordinator.launch(app, source: "App Library")
             } catch {
                 errorInfo = error.localizedDescription
                 errorShow = true
@@ -1614,5 +1729,16 @@ extension LCAppListView {
     func modernOpenDetails(_ app: LCAppModel) {
         navigateTo = AnyView(LCAppDetailView(model: app))
         isNavigationActive = true
+    }
+
+    func modernLaunchFavorite() {
+        let keys = LCUtils.appGroupUserDefault.array(forKey: "LCModernFavorites") as? [String] ?? []
+        let apps = sharedModel.apps + sharedModel.hiddenApps
+        guard let app = keys.compactMap({ key in apps.first { modernKey($0) == key } }).first else {
+            errorInfo = "No favorite app is configured. Add one from the App Library first."
+            errorShow = true
+            return
+        }
+        modernRun(app)
     }
 }

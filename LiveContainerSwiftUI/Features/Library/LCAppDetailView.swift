@@ -13,10 +13,15 @@ import UIKit
 struct LCAppDetailView: View {
     @ObservedObject private var model: LCAppModel
     @EnvironmentObject private var sharedModel: SharedModel
+    @Environment(\.presentationMode) private var presentationMode
 
     @State private var bundleSize: Int64? = nil
     @State private var isCalculatingSize = false
     @State private var showSettings = false
+    @State private var showProfiles = false
+    @State private var showVersionHistory = false
+    @State private var showCompatibility = false
+    @State private var showSnapshot = false
     @State private var showForceSignConfirm = false
     @State private var showDeleteConfirm = false
     @State private var actionMessage: String? = nil
@@ -45,6 +50,9 @@ struct LCAppDetailView: View {
                     Text(model.bundleIdentifier)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                 }
                 .modernCard()
@@ -132,7 +140,7 @@ struct LCAppDetailView: View {
                     Button {
                         Task {
                             do {
-                                try await model.runApp()
+                                try await LCLaunchCoordinator.launch(model, source: "App Details")
                             } catch {
                                 actionMessage = error.localizedDescription
                             }
@@ -152,6 +160,38 @@ struct LCAppDetailView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(model.isAppRunning || model.isSigningInProgress)
+
+                    Button {
+                        showProfiles = true
+                    } label: {
+                        Label("Manage profiles", systemImage: "person.crop.square")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        showVersionHistory = true
+                    } label: {
+                        Label("IPA version history", systemImage: "clock.arrow.circlepath")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        showCompatibility = true
+                    } label: {
+                        Label("Compatibility check", systemImage: "checkmark.shield")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        showSnapshot = true
+                    } label: {
+                        Label("Create snapshot", systemImage: "camera.on.rectangle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
 
                     Button {
                         showSettings = true
@@ -194,8 +234,10 @@ struct LCAppDetailView: View {
                     do {
                         try await model.forceResign()
                         actionMessage = "Re-signing completed."
+                        LCActivityLogger.log(.signing, appKey: Self.appKey(model), appName: model.displayName, status: .success, message: "Force re-sign completed for \(model.displayName)")
                     } catch {
                         actionMessage = error.localizedDescription
+                        LCActivityLogger.log(.signing, appKey: Self.appKey(model), appName: model.displayName, status: .failure, message: "Force re-sign failed for \(model.displayName)", detail: error.localizedDescription)
                     }
                 }
             }
@@ -213,6 +255,30 @@ struct LCAppDetailView: View {
         .sheet(isPresented: $showSettings) {
             NavigationView {
                 LCAppSettingsView(model: model)
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $showProfiles) {
+            NavigationView {
+                LCProfileManagerView(initialAppKey: Self.appKey(model))
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $showVersionHistory) {
+            NavigationView {
+                LCIPAHistoryView(initialBundleID: model.bundleIdentifier)
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $showCompatibility) {
+            NavigationView {
+                LCCompatibilityCheckerView(initialBundleID: model.bundleIdentifier)
+            }
+            .navigationViewStyle(StackNavigationViewStyle())
+        }
+        .sheet(isPresented: $showSnapshot) {
+            NavigationView {
+                LCSnapshotView(initialAppKey: Self.appKey(model))
             }
             .navigationViewStyle(StackNavigationViewStyle())
         }
@@ -258,6 +324,10 @@ struct LCAppDetailView: View {
         return total
     }
 
+    private static func appKey(_ model: LCAppModel) -> String {
+        "\(model.bundleIdentifier)|\(model.appInfo.relativeBundlePath ?? "")"
+    }
+
     private func deleteApp() {
         guard let bundlePath = appInfo.bundlePath() else { return }
         let url = URL(fileURLWithPath: bundlePath)
@@ -265,9 +335,15 @@ struct LCAppDetailView: View {
             try FileManager.default.removeItem(at: url)
             sharedModel.apps.removeAll { $0 === model }
             sharedModel.hiddenApps.removeAll { $0 === model }
-            actionMessage = "App deleted."
+            sharedModel.arm32EmuApps.removeAll { $0 === model }
+            let remaining = sharedModel.apps + sharedModel.hiddenApps
+            let schemes = Set(remaining.flatMap { $0.appInfo.urlSchemes() as? [String] ?? [] })
+            UserDefaults.lcShared().set(Array(schemes), forKey: "LCGuestURLSchemes")
+            LCActivityLogger.log(.library, appKey: Self.appKey(model), appName: model.displayName, status: .success, message: "Deleted app bundle for \(model.displayName); data containers were not deleted")
+            presentationMode.wrappedValue.dismiss()
         } catch {
             actionMessage = error.localizedDescription
+            LCActivityLogger.log(.library, appKey: Self.appKey(model), appName: model.displayName, status: .failure, message: "App deletion failed", detail: error.localizedDescription)
         }
     }
 }
@@ -277,8 +353,14 @@ struct LCAppDetailView: View {
 #if DEBUG
 struct LCAppDetailView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
-            LCAppDetailView(model: LCAppModel(appInfo: LCAppInfo(bundlePath: "")!))
+        Group {
+            if let info = LCAppInfo(bundlePath: "") {
+                NavigationView {
+                    LCAppDetailView(model: LCAppModel(appInfo: info))
+                }
+            } else {
+                Text("No preview app")
+            }
         }
     }
 }

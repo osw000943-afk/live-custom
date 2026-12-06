@@ -11,12 +11,62 @@ import SwiftUI
 import CryptoKit
 import UniformTypeIdentifiers
 
+enum LCBackupSettingValue: Codable {
+    case string(String)
+    case bool(Bool)
+    case strings([String])
+
+    var storedValue: Any {
+        switch self {
+        case .string(let value): return value
+        case .bool(let value): return value
+        case .strings(let value): return value
+        }
+    }
+}
+
 struct LCBackupPayload: Codable {
+    enum CodingKeys: String, CodingKey {
+        case formatVersion, createdAt, hostVersion, apps, settings
+    }
+
     let formatVersion: Int
     let createdAt: Date
     let hostVersion: String
     let apps: [LCBackupAppRecord]
-    let settings: [String: String]
+    let settings: [String: LCBackupSettingValue]
+
+    init(formatVersion: Int, createdAt: Date, hostVersion: String, apps: [LCBackupAppRecord], settings: [String: LCBackupSettingValue]) {
+        self.formatVersion = formatVersion
+        self.createdAt = createdAt
+        self.hostVersion = hostVersion
+        self.apps = apps
+        self.settings = settings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try c.decode(Int.self, forKey: .formatVersion)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        hostVersion = (try? c.decodeIfPresent(String.self, forKey: .hostVersion)) ?? "unknown"
+        apps = (try? c.decodeIfPresent([LCBackupAppRecord].self, forKey: .apps)) ?? []
+        if let typed = try? c.decodeIfPresent([String: LCBackupSettingValue].self, forKey: .settings) {
+            settings = typed
+        } else if let legacy = try? c.decodeIfPresent([String: String].self, forKey: .settings) {
+            settings = legacy.mapValues { .string($0) }
+        } else {
+            settings = [:]
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(formatVersion, forKey: .formatVersion)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(hostVersion, forKey: .hostVersion)
+        try c.encode(apps, forKey: .apps)
+        try c.encode(settings, forKey: .settings)
+    }
 }
 
 struct LCBackupAppRecord: Codable {
@@ -170,10 +220,16 @@ struct LCBackupCenterView: View {
             )
         }
 
-        var settings: [String: String] = [:]
+        var settings: [String: LCBackupSettingValue] = [:]
         let defaults = LCUtils.appGroupUserDefault
         for key in Self.restoreKeys {
-            if let value = defaults.string(forKey: key) { settings[key] = value }
+            if let value = defaults.string(forKey: key) {
+                settings[key] = .string(value)
+            } else if let value = defaults.array(forKey: key) as? [String] {
+                settings[key] = .strings(value)
+            } else if defaults.value(forKey: key) is Bool {
+                settings[key] = .bool(defaults.bool(forKey: key))
+            }
         }
 
         let payload = LCBackupPayload(
@@ -184,25 +240,30 @@ struct LCBackupCenterView: View {
             settings: settings
         )
         do {
-            let payloadData = try JSONEncoder().encode(payload)
+            let payloadData = try Self.canonicalPayloadData(payload)
             let checksum = SHA256.hash(data: payloadData).compactMap { String(format: "%02x", Int($0)) }.joined()
             let file = LCBackupFile(payload: payload, checksum: checksum)
             let data = try JSONEncoder().encode(file)
-            let url = Self.backupDirectory.appendingPathComponent("lc-backup-\(Int(Date().timeIntervalSince1970)).json")
+            let url = Self.backupDirectory.appendingPathComponent("lc-backup-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).json")
             try data.write(to: url, options: .atomic)
             reload()
             message = "Backup created with \(records.count) app records."
+            LCActivityLogger.log(.backup, status: .success, message: "Created backup with \(records.count) app records", detail: url.lastPathComponent)
         } catch {
             message = error.localizedDescription
+            LCActivityLogger.log(.backup, status: .failure, message: "Backup creation failed", detail: error.localizedDescription)
         }
     }
 
     private func prepareRestore(from url: URL) throws {
         let data = try Data(contentsOf: url)
         let file = try JSONDecoder().decode(LCBackupFile.self, from: data)
-        let payloadData = try JSONEncoder().encode(file.payload)
+        let payloadData = try Self.canonicalPayloadData(file.payload)
         let expected = SHA256.hash(data: payloadData).compactMap { String(format: "%02x", Int($0)) }.joined()
-        guard expected == file.checksum else { throw LCBackupError.integrityFailed }
+        guard expected == file.checksum else {
+            LCActivityLogger.log(.restore, status: .failure, severity: .error, message: "Backup integrity check failed", detail: url.lastPathComponent)
+            throw LCBackupError.integrityFailed
+        }
         guard file.payload.formatVersion == 1 else { throw LCBackupError.invalidFormat }
         pendingRestore = file
         showConfirm = true
@@ -211,9 +272,17 @@ struct LCBackupCenterView: View {
     private func apply(_ file: LCBackupFile) {
         let defaults = LCUtils.appGroupUserDefault
         for (key, value) in file.payload.settings where Self.restoreKeys.contains(key) {
-            defaults.set(value, forKey: key)
+            defaults.set(value.storedValue, forKey: key)
         }
+        NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
         message = "Restored \(file.payload.settings.count) setting(s) from \(file.payload.apps.count) app record(s)."
+        LCActivityLogger.log(.restore, status: .success, message: "Restored \(file.payload.settings.count) setting(s)", detail: "App records in file: \(file.payload.apps.count). App data and certificates were not touched.")
+    }
+
+    private static func canonicalPayloadData(_ payload: LCBackupPayload) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(payload)
     }
 
     private static var backupDirectory: URL {

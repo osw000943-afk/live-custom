@@ -28,7 +28,59 @@ env:
   DERIVED_DATA: build/DerivedData
 
 jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify protected core baseline
+        run: sha256sum -c CORE_BASELINE.sha256
+
+      - name: Validate metadata and scan for committed secrets
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          import sys
+
+          import yaml
+
+          yaml.safe_load(pathlib.Path('.github/workflows/build.yml').read_text())
+          for path in pathlib.Path('.').rglob('*.json'):
+              if '.git' in path.parts or 'Dependencies' in path.parts:
+                  continue
+              try:
+                  json.loads(path.read_text())
+              except Exception as exc:
+                  print(f'Invalid JSON {path}: {exc}')
+                  sys.exit(1)
+
+          forbidden = re.compile(
+              r'-----BEGIN [A-Z ]*PRIVATE KEY-----|'
+              r'(?i:(password|token|secret|api[_-]?key))\s*[:=]\s*["\']?[A-Za-z0-9+/]{24,}'
+          )
+          suffixes = {'.swift', '.m', '.h', '.mm', '.c', '.yml', '.yaml', '.md', '.json'}
+          matches = []
+          for path in pathlib.Path('.').rglob('*'):
+              if not path.is_file() or path.suffix not in suffixes:
+                  continue
+              if '.git' in path.parts or 'Dependencies' in path.parts:
+                  continue
+              text = path.read_text(errors='ignore')
+              if forbidden.search(text):
+                  matches.append(str(path))
+          if matches:
+              print('Potential secret material found: ' + ', '.join(matches))
+              sys.exit(1)
+          print('Metadata valid; no embedded private keys or credential literals.')
+          PY
+
   build:
+    needs: static-checks
     runs-on: macos-15
     timeout-minutes: 60
     outputs:

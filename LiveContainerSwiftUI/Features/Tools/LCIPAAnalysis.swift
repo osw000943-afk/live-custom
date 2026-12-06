@@ -8,7 +8,7 @@
 
 import Foundation
 
-struct LCIPAAnalysis {
+struct LCIPAAnalysis: Equatable {
     let fileName: String
     let appName: String
     let bundleID: String

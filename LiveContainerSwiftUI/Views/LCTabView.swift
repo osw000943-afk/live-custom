@@ -21,6 +21,7 @@ struct LCTabView: View {
 
     // Custom fork navigation state (additive)
     @State private var modernTab = 0
+    @StateObject private var themeStore = ModernThemeStore()
     
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
@@ -336,8 +337,13 @@ extension LCTabView {
                 }
                 .tag(3)
         }
-        .tint(ModernTheme.accent.color)
-        .preferredColorScheme(ModernTheme.appearance.colorScheme)
+        .tint(themeStore.accent.color)
+        .preferredColorScheme(themeStore.appearance.colorScheme)
+        .environmentObject(themeStore)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            if themeStore.appearance != ModernTheme.appearance { themeStore.appearance = ModernTheme.appearance }
+            if themeStore.accent != ModernTheme.accent { themeStore.accent = ModernTheme.accent }
+        }
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow) {

@@ -68,6 +68,21 @@ enum ModernAccent: String, CaseIterable, Identifiable {
     }
 }
 
+final class ModernThemeStore: ObservableObject {
+    @Published var appearance: ModernAppearance {
+        didSet { ModernTheme.appearance = appearance }
+    }
+
+    @Published var accent: ModernAccent {
+        didSet { ModernTheme.accent = accent }
+    }
+
+    init() {
+        appearance = ModernTheme.appearance
+        accent = ModernTheme.accent
+    }
+}
+
 enum ModernTheme {
     static let defaults = LCUtils.appGroupUserDefault
 

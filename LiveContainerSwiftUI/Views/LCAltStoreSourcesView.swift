@@ -484,6 +484,8 @@ private extension Color {
 }
 
 struct LCSourcesView: View {
+    var onDone: (() -> Void)?
+
     @StateObject private var viewModel = AltStoreSourcesViewModel()
     @State private var errorMessage: String?
     @State private var sourcePendingRemoval: AltStoreSourcesViewModel.SourceItem?
@@ -557,6 +559,11 @@ struct LCSourcesView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("lc.sources.addSource".loc, systemImage: "plus") {
                         isManagingSources = true
+                    }
+                }
+                if let onDone {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done", action: onDone)
                     }
                 }
             }
